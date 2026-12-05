@@ -3,11 +3,12 @@
 
 import argparse
 import csv
-import random
 import re
 import sys
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
+
+import pandas as pd
 
 
 ANNOTATION_FIELDS = (
@@ -16,34 +17,57 @@ ANNOTATION_FIELDS = (
     "equipment_involved",
     "missing_control",
 )
-ID_CANDIDATES = ("recordid", "id", "oshaid", "inspectionid")
+ID_CANDIDATES = (
+    "recordid",
+    "id",
+    "upa",
+    "oshaid",
+    "inspectionid",
+    "inspection",
+    "summarynr",
+)
 NARRATIVE_CANDIDATES = (
-    "narrative",
     "finalnarrative",
+    "eventdescription",
+    "narrative",
     "accidentnarrative",
     "incidentdescription",
     "description",
+    "abstract",
+    "summary",
 )
 CONSTRUCTION_CANDIDATES = (
     "primarynaics",
     "naics",
+    "naicscode",
     "industrydescription",
     "industrysector",
     "industry",
     "sector",
 )
+ENCODINGS_TO_TRY = ("utf-8-sig", "cp1252", "latin-1")
 
 
 def normalize_column_name(value: str) -> str:
+    """Normalize a column header to lowercase alphanumeric characters."""
     return re.sub(r"[^a-z0-9]", "", value.lower())
 
 
-def resolve_column(headers: Sequence[str], requested: Optional[str], candidates: Sequence[str], role: str) -> str:
+def resolve_column(
+    headers: Sequence[str],
+    requested: Optional[str],
+    candidates: Sequence[str],
+    role: str,
+) -> str:
+    """Resolve a column name from an explicit request or candidate priority list."""
     normalized = {normalize_column_name(header): header for header in headers}
     if requested:
         key = normalize_column_name(requested)
         if key not in normalized:
-            raise ValueError(f"{role} column {requested!r} was not found. Available columns: {', '.join(headers)}")
+            raise ValueError(
+                f"{role} column {requested!r} was not found. "
+                f"Available columns: {', '.join(headers)}"
+            )
         return normalized[key]
 
     for candidate in candidates:
@@ -55,31 +79,36 @@ def resolve_column(headers: Sequence[str], requested: Optional[str], candidates:
     )
 
 
-def read_dataset(path: Path) -> Tuple[List[str], List[Dict[str, str]]]:
-    with path.open("r", encoding="utf-8-sig", newline="") as source:
-        reader = csv.DictReader(source)
-        if not reader.fieldnames:
-            raise ValueError("The input CSV must have a header row.")
-        headers = [header.strip() for header in reader.fieldnames]
-        if any(not header for header in headers):
-            raise ValueError("The input CSV contains an empty column name.")
-        if len(set(headers)) != len(headers):
-            raise ValueError("The input CSV contains duplicate column names.")
-        rows = [
-            {header: (row.get(original) or "").strip() for header, original in zip(headers, reader.fieldnames)}
-            for row in reader
-            if any(value and value.strip() for value in row.values() if value is not None)
-        ]
-    return headers, rows
+def _detect_encoding_and_headers(path: Path) -> Tuple[str, List[str]]:
+    """Read and validate CSV headers using memory-safe encoding detection."""
+    last_error: Optional[Exception] = None
+    for encoding in ENCODINGS_TO_TRY:
+        try:
+            with path.open("r", encoding=encoding, newline="") as source:
+                reader = csv.reader(source)
+                raw_headers = next(reader, None)
+            if not raw_headers:
+                raise ValueError("The input CSV must have a header row.")
+            headers = [header.strip() for header in raw_headers]
+            if any(not header for header in headers):
+                raise ValueError("The input CSV contains an empty column name.")
+            if len(set(headers)) != len(headers):
+                raise ValueError("The input CSV contains duplicate column names.")
+            return encoding, headers
+        except UnicodeDecodeError as error:
+            last_error = error
+            continue
+    raise ValueError(f"Could not decode {path} with supported encodings.") from last_error
 
 
 def is_construction_record(value: str, column: str, pattern: Optional[str]) -> bool:
+    """Determine whether an industry/NAICS/SIC cell represents construction work."""
     if pattern:
         return re.search(pattern, value, flags=re.IGNORECASE) is not None
 
     name = normalize_column_name(column)
     if "naics" in name:
-        return re.match(r"^\s*23(?:\D|$|\d)", value) is not None
+        return re.match(r"^\s*23(?:\D|\d|$)", value) is not None
     if "sic" in name:
         code = re.sub(r"\D", "", value)
         return code in {"15", "16", "17"} or code.startswith(("15", "16", "17"))
@@ -89,6 +118,7 @@ def is_construction_record(value: str, column: str, pattern: Optional[str]) -> b
 
 
 def find_construction_column(headers: Sequence[str]) -> Optional[str]:
+    """Auto-detect a NAICS, SIC, or industry text column if present."""
     normalized = {normalize_column_name(header): header for header in headers}
     for name, header in normalized.items():
         if (
@@ -105,41 +135,80 @@ def find_construction_column(headers: Sequence[str]) -> Optional[str]:
     return None
 
 
-def write_csv(path: Path, headers: Sequence[str], rows: Iterable[Dict[str, str]]) -> None:
-    with path.open("w", encoding="utf-8", newline="") as destination:
-        writer = csv.DictWriter(destination, fieldnames=headers, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
+def _read_selected_rows_chunked(
+    path: Path,
+    encoding: str,
+    raw_headers: Sequence[str],
+    selected_indices: set,
+    chunksize: int = 10_000,
+) -> pd.DataFrame:
+    """Stream full-width CSV chunks to collect only the sampled row indices."""
+    collected = []
+    for chunk in pd.read_csv(
+        path,
+        dtype=str,
+        keep_default_na=False,
+        low_memory=False,
+        chunksize=chunksize,
+        encoding=encoding,
+    ):
+        chunk.columns = [col.strip() for col in chunk.columns]
+        matched = chunk.loc[chunk.index.isin(selected_indices)]
+        if not matched.empty:
+            collected.append(matched)
+    if not collected:
+        return pd.DataFrame(columns=list(raw_headers))
+    full_df = pd.concat(collected, axis=0).sort_index()
+    for col in full_df.columns:
+        full_df[col] = full_df[col].str.strip()
+    return full_df
 
 
 def prepare_dataset(
     input_path: Path,
     output_dir: Path,
+    annotations_dir: Optional[Path] = None,
     id_column: Optional[str] = None,
     narrative_column: Optional[str] = None,
     construction_column: Optional[str] = None,
     construction_pattern: Optional[str] = None,
     test_size: int = 150,
+    overlap_size: Optional[int] = None,
     random_state: int = 42,
-) -> Tuple[Path, Path, Path]:
+) -> Tuple[Path, Path, Path, Path]:
+    """Filter construction incidents, sample test records, and strip coded fields.
+
+    Returns (test_path, hidden_codes_path, annotator_1_path, annotator_2_path).
+    """
     if test_size < 1:
         raise ValueError("--test-size must be a positive integer.")
+    if overlap_size is not None and (overlap_size < 1 or overlap_size > test_size):
+        raise ValueError("--overlap-size must be between 1 and --test-size.")
     if construction_pattern:
         re.compile(construction_pattern)
 
-    headers, rows = read_dataset(input_path)
+    resolved_overlap = min(50, test_size) if overlap_size is None else overlap_size
+    if annotations_dir is None:
+        annotations_dir = (
+            output_dir.parent / "annotations"
+            if output_dir.name == "processed"
+            else output_dir / "annotations"
+        )
+
+    encoding, headers = _detect_encoding_and_headers(input_path)
     id_field = resolve_column(headers, id_column, ID_CANDIDATES, "record ID")
     narrative_field = resolve_column(headers, narrative_column, NARRATIVE_CANDIDATES, "narrative")
     if id_field == narrative_field:
         raise ValueError("The record ID and narrative columns must be different.")
 
     selected_construction_column = construction_column or find_construction_column(headers)
+    use_cols = [id_field, narrative_field]
     if selected_construction_column:
-        selected_construction_column = resolve_column(headers, selected_construction_column, (), "construction filter")
-        rows = [
-            row for row in rows
-            if is_construction_record(row.get(selected_construction_column, ""), selected_construction_column, construction_pattern)
-        ]
+        selected_construction_column = resolve_column(
+            headers, selected_construction_column, (), "construction filter"
+        )
+        if selected_construction_column not in use_cols:
+            use_cols.append(selected_construction_column)
     elif construction_pattern:
         raise ValueError("--construction-pattern requires --construction-column.")
     else:
@@ -148,54 +217,104 @@ def prepare_dataset(
             file=sys.stderr,
         )
 
-    for row in rows:
-        if not row.get(id_field):
-            raise ValueError("A filtered dataset row has a blank record ID.")
-        if not row.get(narrative_field):
-            raise ValueError(f"Record {row[id_field]!r} has a blank narrative.")
+    # Low-memory pass: load only the identifier, narrative, and filter columns as strings.
+    df = pd.read_csv(
+        input_path,
+        usecols=use_cols,
+        dtype=str,
+        keep_default_na=False,
+        low_memory=False,
+        encoding=encoding,
+    )
+    df.columns = [col.strip() for col in df.columns]
+    for col in df.columns:
+        df[col] = df[col].str.strip()
 
-    ids = [row[id_field] for row in rows]
-    if len(set(ids)) != len(ids):
+    df = df.loc[(df != "").any(axis=1)]
+
+    if selected_construction_column:
+        mask = df[selected_construction_column].apply(
+            lambda val: is_construction_record(val, selected_construction_column, construction_pattern)
+        )
+        df = df.loc[mask]
+
+    if (df[id_field] == "").any():
+        raise ValueError("A filtered dataset row has a blank record ID.")
+
+    blank_narratives = df[narrative_field] == ""
+    if blank_narratives.any():
+        dropped = int(blank_narratives.sum())
+        print(
+            f"Warning: dropped {dropped} filtered record(s) with blank narratives.",
+            file=sys.stderr,
+        )
+        df = df.loc[~blank_narratives]
+
+    if not df[id_field].is_unique:
         raise ValueError("Record IDs must be unique after filtering.")
-    if len(rows) < test_size:
+    if len(df) < test_size:
         raise ValueError(
-            f"Only {len(rows)} records remain after filtering; cannot select {test_size}. "
+            f"Only {len(df)} records remain after filtering; cannot select {test_size}. "
             "Use --test-size or review the construction filter."
         )
 
-    selected_indices = sorted(random.Random(random_state).sample(range(len(rows)), test_size))
-    selected = [rows[index] for index in selected_indices]
-    public_rows = [
-        {"Record_ID": row[id_field], "narrative": row[narrative_field]}
-        for row in selected
-    ]
-    hidden_headers = ["Record_ID"] + [
-        header for header in headers if header not in {id_field, narrative_field}
-    ]
-    hidden_rows = [
-        {"Record_ID": row[id_field], **{header: row.get(header, "") for header in headers if header not in {id_field, narrative_field}}}
-        for row in selected
-    ]
-    template_headers = ["Record_ID", "narrative", *ANNOTATION_FIELDS]
-    template_rows = [
-        {**row, **{field: "" for field in ANNOTATION_FIELDS}}
-        for row in public_rows
-    ]
+    sampled_meta = df.sample(n=test_size, random_state=random_state).sort_index()
+    selected_indices = set(sampled_meta.index.tolist())
+    full_selected = _read_selected_rows_chunked(input_path, encoding, headers, selected_indices)
+
+    public_df = pd.DataFrame(
+        {
+            "Record_ID": full_selected[id_field].values,
+            "narrative": full_selected[narrative_field].values,
+        }
+    )
+
+    hidden_columns = [header for header in headers if header not in {id_field, narrative_field}]
+    hidden_df = pd.concat(
+        [
+            pd.Series(full_selected[id_field].values, name="Record_ID"),
+            full_selected[hidden_columns].reset_index(drop=True),
+        ],
+        axis=1,
+    )
+
+    annotator_1_df = public_df.copy()
+    for field in ANNOTATION_FIELDS:
+        annotator_1_df[field] = ""
+
+    annotator_2_df = annotator_1_df.sample(n=resolved_overlap, random_state=random_state).sort_index()
+
+    # Zero data leakage guard: ensure no coded source columns exist in test or annotation CSVs.
+    leaked_public = set(public_df.columns) & set(hidden_columns)
+    leaked_ann = set(annotator_1_df.columns) & set(hidden_columns)
+    if leaked_public or leaked_ann:
+        raise AssertionError(f"Data leakage detected in public/annotation outputs: {leaked_public | leaked_ann}")
 
     output_dir.mkdir(parents=True, exist_ok=True)
+    annotations_dir.mkdir(parents=True, exist_ok=True)
+
     test_path = output_dir / f"test_{test_size}.csv"
-    hidden_path = output_dir / f"test_{test_size}_hidden_labels.csv"
-    template_path = output_dir / f"annotation_template_{test_size}.csv"
-    write_csv(test_path, ["Record_ID", "narrative"], public_rows)
-    write_csv(hidden_path, hidden_headers, hidden_rows)
-    write_csv(template_path, template_headers, template_rows)
-    return test_path, hidden_path, template_path
+    hidden_path = output_dir / f"test_{test_size}_hidden_codes.csv"
+    annotator_1_path = annotations_dir / f"annotator_1_{test_size}.csv"
+    annotator_2_path = annotations_dir / f"annotator_2_{resolved_overlap}.csv"
+
+    public_df.to_csv(test_path, index=False, encoding="utf-8")
+    hidden_df.to_csv(hidden_path, index=False, encoding="utf-8")
+    annotator_1_df.to_csv(annotator_1_path, index=False, encoding="utf-8")
+    annotator_2_df.to_csv(annotator_2_path, index=False, encoding="utf-8")
+    return test_path, hidden_path, annotator_1_path, annotator_2_path
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input_csv", type=Path, help="Path to the Kaggle OSHA source CSV.")
     parser.add_argument("--output-dir", type=Path, default=Path("data/processed"))
+    parser.add_argument(
+        "--annotations-dir",
+        type=Path,
+        default=None,
+        help="Output directory for annotator CSVs (defaults to data/annotations).",
+    )
     parser.add_argument("--id-column", help="Source record-ID column; auto-detected if omitted.")
     parser.add_argument("--narrative-column", help="Source narrative column; auto-detected if omitted.")
     parser.add_argument(
@@ -207,6 +326,12 @@ def main() -> None:
         help="Optional case-insensitive regex that identifies construction rows in --construction-column.",
     )
     parser.add_argument("--test-size", type=int, default=150)
+    parser.add_argument(
+        "--overlap-size",
+        type=int,
+        default=None,
+        help="Overlap subset size for annotator_2 CSV (defaults to min(50, test_size)).",
+    )
     parser.add_argument("--random-state", type=int, default=42)
     args = parser.parse_args()
 
@@ -214,11 +339,13 @@ def main() -> None:
         paths = prepare_dataset(
             args.input_csv,
             args.output_dir,
+            annotations_dir=args.annotations_dir,
             id_column=args.id_column,
             narrative_column=args.narrative_column,
             construction_column=args.construction_column,
             construction_pattern=args.construction_pattern,
             test_size=args.test_size,
+            overlap_size=args.overlap_size,
             random_state=args.random_state,
         )
     except (OSError, ValueError, re.error) as error:

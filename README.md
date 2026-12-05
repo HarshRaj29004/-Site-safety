@@ -1,60 +1,54 @@
-# Construction Site Safety Case Study
+# Construction Site Safety Case Study (Case 5)
 
-This repository starts an explainable workflow for structuring construction-accident narratives. The current implementation covers **Module 1: data preparation and human-annotation setup**; later modeling, statistical analysis, and warning-demo modules are not included yet.
+Explainable workflow for structuring OSHA construction-accident narratives (2015–2017) under a strict **4 GB RAM Windows laptop** constraint (all local scripts stay under **400 MB RAM** on CPU with no `torch`, `transformers`, or `sentence-transformers` dependencies).
+
+The current repository implements **Module 1: leakage-free data preparation and human-annotation setup**.
 
 ## Project layout
 
 ```text
-app/                 Demo application (future module)
-data/raw/            Place the source OSHA CSV here (not committed)
-data/processed/      Generated test and annotation CSVs (not committed)
-notebooks/           Analysis notebooks (future modules)
-src/                 Reproducible data and annotation utilities
-tests/               Focused standard-library tests
-requirements.txt     No third-party dependencies for Module 1
+app/                               Demo application (future module)
+data/raw/                          Place the source Kaggle OSHA CSV here (not committed)
+data/processed/                    Generated test_150.csv & test_150_hidden_codes.csv (not committed)
+data/annotations/                  labelling_guide.md + generated annotator CSVs
+notebooks/                         Colab GPU/LLM notebooks (future module)
+src/                               Memory-safe data preparation and agreement scripts
+tests/                             Offline unit tests using synthetic mock OSHA data
+requirements.txt                   Lightweight CPU-only dependencies (< 400 MB RAM)
 ```
 
-## Prepare the 150-record test set
+## Quickstart (4 commands)
 
-Requires Python 3.9 or later; Module 1 uses only the standard library.
-
-1. Download the OSHA dataset from Kaggle and place its CSV in `data/raw/`.
-2. Run:
-
-   ```bash
-   python src/prepare_dataset.py data/raw/osha.csv
-   ```
-
-The script auto-detects common ID, narrative, and NAICS/industry column names. If names differ, specify them, for example:
+Requires Python 3.9+. Place the Kaggle OSHA Accident & Injury CSV at `data/raw/osha.csv`, then run:
 
 ```bash
-python src/prepare_dataset.py data/raw/osha.csv \
-  --id-column "ID" --narrative-column "Final Narrative" \
-  --construction-column "Primary NAICS"
+# 1. Install lightweight CPU dependencies
+pip install -r requirements.txt
+
+# 2. Build the leakage-free 150-record test set and annotation splits (seed=42)
+python src/prepare_dataset.py data/raw/osha.csv
+
+# (Manual step: Annotate data/annotations/annotator_1_150.csv and data/annotations/annotator_2_50.csv
+#  independently using data/annotations/labelling_guide.md without opening test_150_hidden_codes.csv)
+
+# 3. Compute normalized percent agreement and Cohen's kappa on the 50-record overlap
+python src/annotator_agreement.py data/annotations/annotator_1_150.csv data/annotations/annotator_2_50.csv
+
+# 4. Run the offline verification suite
+pytest
 ```
 
-NAICS codes beginning with `23` and SIC codes in the construction range are recognized. Text industry columns are matched for “construction”. When no industry column is available, all records are retained and a warning is printed. For a dataset-specific rule, supply `--construction-pattern` as a case-insensitive regular expression along with `--construction-column`.
+## Zero Data Leakage & Low-Memory Design
 
-The default random seed is `42`. The command creates:
+`src/prepare_dataset.py` reads the source CSV with memory-safe `pandas` options (`usecols`, `dtype=str`, `low_memory=False`, and chunked row extraction) and auto-detects standard Kaggle OSHA columns (`ID` / `UPA`, `Final Narrative` / `Event Description`, and `Primary NAICS` starting with `23`, SIC `15–17`, or construction industry text).
 
-- `data/processed/test_150.csv`: only `Record_ID` and the narrative; all other source fields are excluded to prevent label leakage.
-- `data/processed/test_150_hidden_labels.csv`: the selected records' remaining source fields, kept separate for post-hoc validation.
-- `data/processed/annotation_template_150.csv`: the test narratives with four blank annotation columns.
+With `random_state=42`, it writes:
 
-Use `--test-size` and `--random-state` to change the sample size or seed. Do not distribute or train on the hidden-label file before the test evaluation.
+- `data/processed/test_150.csv`: `Record_ID` and `narrative` only.
+- `data/processed/test_150_hidden_codes.csv`: `Record_ID` plus all stripped OSHA coded fields (`Primary NAICS`, `Hospitalized`, `Amputation`, `Part of Body Title`, `Event Title`, `Degree of Injury`, `Body Part`, `construction_end_use`, `Event`, `Nature`, etc.) reserved strictly for post-hoc evaluation.
+- `data/annotations/annotator_1_150.csv`: all 150 stripped test narratives with 4 blank annotation fields (`primary_cause`, `work_activity`, `equipment_involved`, `missing_control`).
+- `data/annotations/annotator_2_50.csv`: deterministic 50-record overlap subset for peer labelling.
 
-## Annotation and agreement
+## Inter-Annotator Agreement
 
-Annotate the template fields according to [`labelling_guide.md`](labelling_guide.md). Make a copy for each annotator, ensuring both annotators label the same 50 `Record_ID`s. Then run:
-
-```bash
-python src/annotator_agreement.py annotator_a.csv annotator_b.csv
-```
-
-The utility reports per-field percent agreement and Cohen's kappa, using records where both annotators supplied a label for that field. It requires exactly 50 shared IDs by default; change this with `--expected-overlap`. A `agreement_report.csv` file is written in the current directory by default.
-
-Run the focused checks with:
-
-```bash
-python -m unittest discover -s tests
-```
+Annotate according to [`data/annotations/labelling_guide.md`](data/annotations/labelling_guide.md). `src/annotator_agreement.py` applies text normalization (lowercasing, whitespace collapsing, punctuation stripping, and canonical category mapping) before reporting **Percent Agreement** and **Cohen's Kappa ($\kappa$)** across all 4 fields into `data/annotations/agreement_report.csv`.
