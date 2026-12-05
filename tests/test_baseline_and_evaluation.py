@@ -28,14 +28,14 @@ class BaselineAndEvaluateTests(unittest.TestCase):
             writer.writerows(rows)
         return path
 
-    def test_baseline_refuses_leaked_coded_columns(self):
-        leaked_test = self._write_csv(
-            self.root / "leaked.csv",
+    def test_baseline_rejects_coded_columns(self):
+        coded_test = self._write_csv(
+            self.root / "coded.csv",
             ["Record_ID", "narrative", "Degree of Injury"],
             [{"Record_ID": "1", "narrative": "Worker fell", "Degree of Injury": "Fatal"}],
         )
-        with self.assertRaisesRegex(ValueError, "coded OSHA columns detected"):
-            run_baseline(leaked_test, self.root / "out.csv")
+        with self.assertRaisesRegex(ValueError, "contains coded OSHA columns"):
+            run_baseline(coded_test, self.root / "out.csv")
 
     def test_baseline_rule_and_tfidf_non_test_training(self):
         test_rows = [
@@ -184,7 +184,7 @@ class BaselineAndEvaluateTests(unittest.TestCase):
         self.assertEqual(float(llm_cause["macro_f1_or_token_f1"]), 1.0)
         self.assertAlmostEqual(token_f1("roofing installation", "roofing"), 2 / 3)
 
-    def test_colab_notebook_is_valid_json_and_checks_leakage(self):
+    def test_colab_notebook_schema_and_column_check(self):
         nb_path = REPO_ROOT / "notebooks" / "01_colab_llm_extraction.ipynb"
         self.assertTrue(nb_path.is_file())
         nb = json.loads(nb_path.read_text(encoding="utf-8"))
@@ -192,7 +192,7 @@ class BaselineAndEvaluateTests(unittest.TestCase):
         full_src = "\n".join("".join(c["source"]) for c in nb["cells"])
         self.assertIn("test_150.csv", full_src)
         self.assertIn("llm_predictions.csv", full_src)
-        self.assertIn("Zero-leakage check", full_src)
+        self.assertIn("Unexpected columns in input CSV", full_src)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lightweight CPU baseline for construction accident information extraction (<400 MB RAM)."""
+"""CPU baseline for construction accident information extraction."""
 
 import argparse
 import re
@@ -34,7 +34,7 @@ EVENT_CODE_CANDIDATES = (
     "nature",
 )
 
-FORBIDDEN_TEST_COLUMNS = {
+CODED_OSHA_COLUMNS = {
     "degreeofinjury",
     "bodypart",
     "partofbodytitle",
@@ -168,7 +168,7 @@ def map_event_code_to_primary_cause(event_text: str) -> str:
 
 
 def _build_tfidf_pipeline() -> Pipeline:
-    """Build a memory-bounded TF-IDF + LogisticRegression classifier (<50 MB RAM)."""
+    """Build a TF-IDF + LogisticRegression text classifier."""
     return Pipeline(
         [
             (
@@ -193,15 +193,15 @@ def _build_tfidf_pipeline() -> Pipeline:
 
 
 def _load_test_narratives(test_csv: Path) -> pd.DataFrame:
-    """Load test_150.csv and verify zero coded OSHA columns are present."""
+    """Load test_150.csv and verify no coded OSHA columns are present."""
     encoding, headers = _detect_encoding_and_headers(test_csv)
     normalized_headers = {normalize_column_name(h): h for h in headers}
-    leaked = set(normalized_headers) & FORBIDDEN_TEST_COLUMNS
-    if leaked:
-        leaked_names = [normalized_headers[k] for k in sorted(leaked)]
+    coded = set(normalized_headers) & CODED_OSHA_COLUMNS
+    if coded:
+        coded_names = [normalized_headers[k] for k in sorted(coded)]
         raise ValueError(
-            f"Refusing to run baseline on {test_csv}: coded OSHA columns detected "
-            f"({', '.join(leaked_names)}). Use the stripped test_150.csv."
+            f"Input file {test_csv} contains coded OSHA columns "
+            f"({', '.join(coded_names)}); pass the stripped test_150.csv instead."
         )
     if "Record_ID" not in headers or "narrative" not in headers:
         raise ValueError(f"{test_csv} must contain 'Record_ID' and 'narrative' columns.")
@@ -260,7 +260,7 @@ def _load_raw_training_split(
         )
         raw_df = raw_df.loc[mask]
 
-    # Strict anti-leakage guard: exclude all test Record_IDs and identical narratives.
+    # Exclude all test Record_IDs and matching narratives from training.
     raw_df = raw_df.loc[
         (~raw_df[id_col].isin(excluded_ids))
         & (~raw_df[narrative_col].isin(excluded_narratives))

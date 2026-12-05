@@ -51,7 +51,7 @@ class PrepareDatasetTests(unittest.TestCase):
             writer.writerows(rows)
         return path
 
-    def test_zero_leakage_and_annotation_files_created(self):
+    def test_strips_coded_columns_and_creates_annotation_splits(self):
         rows = [
             {
                 "ID": f"REC-{index}",

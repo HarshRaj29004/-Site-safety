@@ -284,11 +284,13 @@ def prepare_dataset(
 
     annotator_2_df = annotator_1_df.sample(n=resolved_overlap, random_state=random_state).sort_index()
 
-    # Zero data leakage guard: ensure no coded source columns exist in test or annotation CSVs.
+    # Ensure no coded source columns appear in test or annotation outputs.
     leaked_public = set(public_df.columns) & set(hidden_columns)
     leaked_ann = set(annotator_1_df.columns) & set(hidden_columns)
     if leaked_public or leaked_ann:
-        raise AssertionError(f"Data leakage detected in public/annotation outputs: {leaked_public | leaked_ann}")
+        raise AssertionError(
+            f"Unexpected coded columns in public/annotation outputs: {leaked_public | leaked_ann}"
+        )
 
     output_dir.mkdir(parents=True, exist_ok=True)
     annotations_dir.mkdir(parents=True, exist_ok=True)

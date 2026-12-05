@@ -171,7 +171,7 @@ def posthoc_hidden_code_check(
     hidden_codes_csv: Path,
     model_preds: Dict[str, Dict[str, Dict[str, str]]],
 ) -> List[Dict[str, object]]:
-    """Post-hoc external validation against hidden OSHA Event codes (evaluation only)."""
+    """Compare predicted primary_cause against hidden OSHA event codes."""
     hidden_df = _read_csv_strings(hidden_codes_csv)
     hidden_df.columns = [col.strip() for col in hidden_df.columns]
     if "Record_ID" not in hidden_df.columns:
@@ -219,7 +219,7 @@ def run_evaluation(
     hidden_codes_csv: Optional[Path] = None,
     output_csv: Path = Path("data/processed/evaluation_report.csv"),
 ) -> Tuple[Path, Optional[Path]]:
-    """Run full evaluation across provided model prediction CSVs."""
+    """Run evaluation across provided model prediction CSVs."""
     if baseline_csv is None and llm_csv is None:
         raise ValueError("Provide at least one prediction file via --baseline or --llm.")
 
@@ -245,7 +245,7 @@ def run_evaluation(
         per_class_path = output_csv.with_name(f"{output_csv.stem}_per_class.csv")
         pd.DataFrame(all_per_class).to_csv(per_class_path, index=False, encoding="utf-8")
 
-    print("=== Evaluation Summary ===")
+    print("Evaluation Summary")
     for row in all_summary:
         metric_name = "macro_f1" if row["field"] == "primary_cause" else "token_f1"
         print(
@@ -266,7 +266,7 @@ def run_evaluation(
     if hidden_codes_csv is not None:
         posthoc_rows = posthoc_hidden_code_check(hidden_codes_csv, model_preds)
         if posthoc_rows:
-            print("=== Post-hoc Hidden OSHA Code Alignment ===")
+            print("Hidden OSHA Code Alignment")
             for prow in posthoc_rows:
                 print(
                     f"[{prow['model']}] vs {prow['osha_code_column']} "
