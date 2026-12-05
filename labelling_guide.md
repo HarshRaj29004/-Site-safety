@@ -1,0 +1,12 @@
+# OSHA Narrative Annotation Guide
+
+Annotate the incident described in each narrative using only evidence in that text. Do not use the hidden OSHA-coded fields or outside assumptions. Use one row per `Record_ID`. The two annotators should work independently; agree on the same 50 IDs for the overlap used to calculate inter-annotator agreement.
+
+| Field | What to record | Rules and examples |
+|---|---|---|
+| `primary_cause` | The main event that directly caused the injury. | Choose one: `Fall from height`, `Struck-by object/equipment`, `Caught-in/between`, `Electrocution`, `Trench/collapse`, `Overexertion/Heat`, or `Other`. Select the initiating injury event, not a contributing condition. |
+| `work_activity` | A concise, normalized verb–noun phrase for the work underway. | Use lower-case wording such as `steel erection`, `trench excavation`, or `scaffolding assembly`. Do not add a task that the narrative does not support. |
+| `equipment_involved` | The equipment directly involved in the incident. | Use a concise item such as `crane`, `ladder`, `scaffold`, `forklift`, or `power saw`. Use `none` only when the narrative identifies no equipment involved; otherwise use `not stated` if it is unclear. |
+| `missing_control` | The absent or failed engineering, administrative, or PPE control supported by the narrative. | Examples: `fall arrest harness/guardrail`, `trench shoring`, `lockout/tagout`, or `spotter/exclusion zone`. Do not present a control as missing unless the narrative supports that conclusion; use `not stated` when the control status cannot be determined. |
+
+Use the listed cause labels exactly. For text fields, use short, specific phrases and consistent wording. Use `Other` for a cause outside the listed classes or where the narrative does not support a more specific class. Keep labels blank only while a record has not yet been annotated.
