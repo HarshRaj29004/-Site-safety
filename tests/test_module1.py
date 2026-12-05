@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from src.annotator_agreement import compare_annotations, cohen_kappa
-from src.prepare_dataset import prepare_dataset
+from src.prepare_dataset import find_construction_column, is_construction_record, prepare_dataset
 
 
 class PrepareDatasetTests(unittest.TestCase):
@@ -105,6 +105,13 @@ class PrepareDatasetTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "cannot select 2"):
             prepare_dataset(source, self.root / "processed", test_size=2)
+
+    def test_detects_common_code_headers_and_excludes_non_construction_text(self):
+        self.assertEqual(find_construction_column(["ID", "NAICS Code"]), "NAICS Code")
+        self.assertEqual(find_construction_column(["ID", "SIC Code"]), "SIC Code")
+        self.assertEqual(find_construction_column(["ID", "Primary SIC Code"]), "Primary SIC Code")
+        self.assertTrue(is_construction_record("General construction", "Industry", None))
+        self.assertFalse(is_construction_record("Non-construction manufacturing", "Industry", None))
 
 
 class AgreementTests(unittest.TestCase):

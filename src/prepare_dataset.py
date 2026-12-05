@@ -83,11 +83,22 @@ def is_construction_record(value: str, column: str, pattern: Optional[str]) -> b
     if "sic" in name:
         code = re.sub(r"\D", "", value)
         return code in {"15", "16", "17"} or code.startswith(("15", "16", "17"))
-    return "construction" in value.lower()
+    if re.search(r"\bnon[\s-]*construction\b", value, flags=re.IGNORECASE):
+        return False
+    return re.search(r"\bconstruction\b", value, flags=re.IGNORECASE) is not None
 
 
 def find_construction_column(headers: Sequence[str]) -> Optional[str]:
     normalized = {normalize_column_name(header): header for header in headers}
+    for name, header in normalized.items():
+        if (
+            "naics" in name
+            or name == "sic"
+            or name.startswith("sic")
+            or name.endswith("sic")
+            or "siccode" in name
+        ):
+            return header
     for candidate in CONSTRUCTION_CANDIDATES:
         if candidate in normalized:
             return normalized[candidate]
