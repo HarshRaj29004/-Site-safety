@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Site Safety Intelligence — OSHA Narrative Extraction</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1a2335;
+      --border: #263248;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.14);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.14);
+      --blue: #38bdf8;
+      --blue-soft: rgba(56, 189, 248, 0.14);
+      --red: #f43f5e;
+      --red-soft: rgba(244, 63, 94, 0.14);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.14);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #162238 0%, var(--bg) 48%);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    header {
+      border-bottom: 1px solid var(--border);
+      background: rgba(17, 24, 39, 0.88);
+      backdrop-filter: blur(10px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .nav-wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      color: #0b1120;
+      font-size: 16px;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.25);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .status-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--green);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active {
+      background: var(--surface-2);
+      color: var(--accent);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+    }
+
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 900px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+    }
+
+    .card-title {
+      margin: 0 0 6px;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .card-subtitle {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .sample-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .chip:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 150px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      padding: 14px;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    textarea:focus { border-color: var(--accent); }
+
+    .actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hint { font-size: 12px; color: var(--muted); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #0b1120;
+      border: 0;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 10px 18px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.15s;
+    }
+
+    .btn-primary:hover { opacity: 0.94; }
+    .btn-primary:active { transform: translateY(1px); }
+
+    .btn-ghost {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .btn-ghost:hover { border-color: var(--accent); }
+
+    .field-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    @media (max-width: 560px) {
+      .field-grid { grid-template-columns: 1fr; }
+    }
+
+    .metric-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .metric-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot-cause { background: var(--accent); }
+    .dot-activity { background: var(--blue); }
+    .dot-equip { background: var(--purple); }
+    .dot-control { background: var(--red); }
+
+    .metric-val {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .advisory {
+      background: var(--green-soft);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+
+    .advisory strong { color: var(--green); display: block; margin-bottom: 3px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    .evidence-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 1.7;
+      margin-bottom: 14px;
+    }
+
+    .hl {
+      padding: 2px 5px;
+      border-radius: 5px;
+      font-weight: 600;
+    }
+    .hl-primary_cause { background: var(--accent-soft); color: #fbbf24; border-bottom: 2px solid var(--accent); }
+    .hl-work_activity { background: var(--blue-soft); color: #7dd3fc; border-bottom: 2px solid var(--blue); }
+    .hl-equipment_involved { background: var(--purple-soft); color: #c4b5fd; border-bottom: 2px solid var(--purple); }
+    .hl-missing_control { background: var(--red-soft); color: #fda4af; border-bottom: 2px solid var(--red); }
+
+    pre {
+      margin: 0;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      overflow-x: auto;
+      color: #cbd5e1;
+    }
+
+    .prob-row {
+      display: grid;
+      grid-template-columns: 170px 1fr 48px;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+
+    .bar-track {
+      height: 8px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #f59e0b, #ea580c);
+      border-radius: 999px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 800px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+
+    .kpi .num {
+      font-size: 26px;
+      font-weight: 800;
+      color: var(--accent);
+      line-height: 1.2;
+      margin-top: 4px;
+    }
+
+    .kpi .lbl { font-size: 12px; color: var(--muted); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      background: var(--surface-2);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .badge-accent { background: var(--accent-soft); border-color: rgba(245, 158, 11, 0.35); color: #fbbf24; }
+    .badge-blue { background: var(--blue-soft); border-color: rgba(56, 189, 248, 0.35); color: #7dd3fc; }
+
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+
+    input[type="text"], select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    input[type="text"]:focus, select:focus { border-color: var(--accent); }
+
+    .empty-state {
+      padding: 20px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+      background: rgba(11, 17, 32, 0.4);
+    }
+
+    .arch-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-top: 16px;
+    }
+
+    @media (max-width: 850px) {
+      .arch-grid { grid-template-columns: 1fr; }
+    }
+
+    .step-num {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--accent);
+      margin-bottom: 6px;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-wrap">
+      <div class="brand">
+        <div class="brand-icon">SS</div>
+        <div>
+          <h1>Site Safety Intelligence</h1>
+          <p>OSHA Construction Narrative Extraction (2015–2017)</p>
+        </div>
+      </div>
+      <div class="nav-right">
+        <span class="status-pill" id="modelPill">
+          <span class="status-dot"></span>
+          <span id="modelModeText">mode: rules</span>
+        </span>
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="analyzer">Live Analyzer</button>
+          <button class="tab-btn" data-tab="showcase">Results &amp; Explorer</button>
+          <button class="tab-btn" data-tab="architecture">Architecture</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- TAB 1: LIVE ANALYZER -->
+    <section id="tab-analyzer" class="tab-panel active">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">
+            <span>Incident Narrative Input</span>
+            <button class="btn-ghost" id="clearBtn" type="button">Clear</button>
+          </div>
+          <p class="card-subtitle">
+            Paste a construction accident narrative or select a sample scenario to extract structured safety fields in real time.
+          </p>
+          <div class="sample-row" id="sampleChips"></div>
+          <textarea id="narrativeInput" placeholder="Describe the construction incident (e.g., A roofer slipped off an unprotected roof edge without a fall arrest harness...)"></textarea>
+          <div class="actions">
+            <span class="hint">Tip: Press <strong>Ctrl + Enter</strong> to analyze</span>
+            <button class="btn-primary" id="analyzeBtn" type="button">Analyze Incident</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Structured Extraction Output</span>
+            <button class="btn-ghost" id="copyJsonBtn" type="button">Copy JSON</button>
+          </div>
+          <p class="card-subtitle" id="analysisSubtitle">Grounded strictly in narrative evidence.</p>
+
+          <div class="field-grid">
+            <div class="metric-box">
+              <div class="metric-label"><span class="dot dot-cause"></span>Primary Cause</div>
+              <div class="metric-val" id="outCause">—</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label"><span class="dot dot-activity"></span>Work Activity</div>
+              <div class="metric-val" id="outActivity">—</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label"><span class="dot dot-equip"></span>Equipment Involved</div>
+              <div class="metric-val" id="outEquip">—</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label"><span class="dot dot-control"></span>Missing Control</div>
+              <div class="metric-val" id="outControl">—</div>
+            </div>
+          </div>
+
+          <div class="advisory" id="advisoryBox" style="display:none;">
+            <strong>Recommended Site Control</strong>
+            <span id="advisoryText"></span>
+          </div>
+
+          <div id="probSection" style="display:none; margin-bottom:14px;">
+            <div class="metric-label" style="margin-bottom:8px;">Classifier Confidence (TF-IDF + LogisticRegression)</div>
+            <div id="probBars"></div>
+          </div>
+
+          <div class="metric-label">Matched Evidence in Narrative</div>
+          <div class="evidence-box" id="evidenceBox">Run an analysis to highlight matched text spans.</div>
+
+          <div class="metric-label">JSON Payload</div>
+          <pre id="jsonOut">{}</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: EVALUATION & EXPLORER -->
+    <section id="tab-showcase" class="tab-panel">
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="lbl">Test Set Narratives</div>
+          <div class="num" id="kpiTest">0</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">Annotated Gold Rows</div>
+          <div class="num" id="kpiGold">0</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">Baseline Predictions</div>
+          <div class="num" id="kpiBase">0</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">Colab LLM Predictions</div>
+          <div class="num" id="kpiLlm">0</div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom: 20px;">
+        <div class="card">
+          <div class="card-title">Model Evaluation Summary</div>
+          <p class="card-subtitle">Loaded from <code>data/processed/evaluation_report.csv</code></p>
+          <div id="evalContainer"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Inter-Annotator Agreement (50-Record Overlap)</div>
+          <p class="card-subtitle">Loaded from <code>data/annotations/agreement_report.csv</code></p>
+          <div id="agreementContainer"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Test Record Explorer (<code>test_150.csv</code>)</div>
+        <p class="card-subtitle">Inspect stripped test narratives alongside Baseline, Colab LLM, and human ground-truth labels.</p>
+        <div class="toolbar">
+          <input type="text" id="searchInput" placeholder="Search narrative or Record_ID..." style="min-width: 260px;" />
+          <select id="causeFilter">
+            <option value="">All primary causes</option>
+            <option value="fall from height">Fall from height</option>
+            <option value="struck-by object/equipment">Struck-by object/equipment</option>
+            <option value="caught-in/between">Caught-in/between</option>
+            <option value="electrocution">Electrocution</option>
+            <option value="trench/collapse">Trench/collapse</option>
+            <option value="overexertion/heat">Overexertion/Heat</option>
+            <option value="other">Other</option>
+          </select>
+          <span class="hint" id="recordCountLabel"></span>
+        </div>
+        <div id="recordsContainer" style="overflow-x:auto;"></div>
+        <div class="actions">
+          <button class="btn-ghost" id="prevPageBtn" type="button">Previous</button>
+          <span class="hint" id="pageInfo">Page 1</span>
+          <button class="btn-ghost" id="nextPageBtn" type="button">Next</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ARCHITECTURE -->
+    <section id="tab-architecture" class="tab-panel">
+      <div class="card">
+        <div class="card-title">System Design &amp; Leakage Controls</div>
+        <p class="card-subtitle">
+          Built to separate raw OSHA coded fields from test evaluation while running all local preprocessing, baseline modeling, and metrics under 400 MB RAM on CPU.
+        </p>
+        <div class="arch-grid">
+          <div class="metric-box">
+            <span class="step-num">01 / DATA PREPARATION</span>
+            <div class="metric-val" style="margin-bottom:6px;">Leakage-Free Splitting</div>
+            <p class="card-subtitle" style="margin:0;">
+              <code>src/prepare_dataset.py</code> filters construction records (NAICS <code>23*</code>, SIC <code>15–17</code>), samples 150 records deterministically (<code>seed=42</code>), strips coded OSHA fields into <code>test_150_hidden_codes.csv</code>, and builds 150/50 annotation sheets.
+            </p>
+          </div>
+          <div class="metric-box">
+            <span class="step-num">02 / MODELING</span>
+            <div class="metric-val" style="margin-bottom:6px;">CPU Baseline + Colab LLM</div>
+            <p class="card-subtitle" style="margin:0;">
+              <code>src/baseline_model.py</code> trains TF-IDF + LogisticRegression strictly on non-test OSHA rows alongside regex extractors. Heavy 4-bit LLM inference (<code>Qwen2.5-3B-Instruct</code> / API) runs in <code>notebooks/01_colab_llm_extraction.ipynb</code>.
+            </p>
+          </div>
+          <div class="metric-box">
+            <span class="step-num">03 / EVALUATION</span>
+            <div class="metric-val" style="margin-bottom:6px;">Multi-Field Metrics</div>
+            <p class="card-subtitle" style="margin:0;">
+              <code>src/evaluate.py</code> scores Exact Match, Macro/Weighted F1, bag-of-tokens F1, paired McNemar &chi;&sup2;, and post-hoc alignment against hidden OSHA <code>Event</code> codes.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      lastJson: null,
+      offset: 0,
+      limit: 15,
+      total: 0,
+    };
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.tab === name);
+      });
+      document.querySelectorAll(".tab-panel").forEach((p) => {
+        p.classList.toggle("active", p.id === `tab-${name}`);
+      });
+      if (name === "showcase") {
+        loadOverview();
+        loadRecords();
+      }
+    }
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    function renderHighlightedNarrative(text, spans) {
+      if (!spans || !spans.length) return escapeHtml(text);
+      const sorted = [...spans].sort((a, b) => a.start - b.start);
+      let out = "";
+      let cursor = 0;
+      for (const s of sorted) {
+        if (s.start < cursor) continue;
+        out += escapeHtml(text.slice(cursor, s.start));
+        out += `<span class="hl hl-${escapeHtml(s.field)}" title="${escapeHtml(s.field)}: ${escapeHtml(s.label)}">${escapeHtml(text.slice(s.start, s.end))}</span>`;
+        cursor = s.end;
+      }
+      out += escapeHtml(text.slice(cursor));
+      return out;
+    }
+
+    async function analyzeCurrent() {
+      const narrative = document.getElementById("narrativeInput").value.trim();
+      if (!narrative) return;
+      const btn = document.getElementById("analyzeBtn");
+      btn.textContent = "Analyzing...";
+      btn.disabled = true;
+
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ narrative }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || "Failed to analyze narrative.");
+          return;
+        }
+        state.lastJson = data;
+        document.getElementById("outCause").textContent = data.primary_cause;
+        document.getElementById("outActivity").textContent = data.work_activity;
+        document.getElementById("outEquip").textContent = data.equipment_involved;
+        document.getElementById("outControl").textContent = data.missing_control;
+        document.getElementById("advisoryBox").style.display = "block";
+        document.getElementById("advisoryText").textContent = data.recommended_control;
+        document.getElementById("evidenceBox").innerHTML = renderHighlightedNarrative(
+          narrative,
+          data.evidence_spans
+        );
+
+        const probSection = document.getElementById("probSection");
+        const probBars = document.getElementById("probBars");
+        if (data.cause_probabilities && data.cause_probabilities.length) {
+          probSection.style.display = "block";
+          probBars.innerHTML = data.cause_probabilities
+            .map(
+              (item) => `
+              <div class="prob-row">
+                <span>${escapeHtml(item.label)}</span>
+                <div class="bar-track"><div class="bar-fill" style="width:${item.probability}%"></div></div>
+                <span style="text-align:right;font-family:var(--mono);">${item.probability}%</span>
+              </div>`
+            )
+            .join("");
+        } else {
+          probSection.style.display = "none";
+        }
+
+        const compact = {
+          primary_cause: data.primary_cause,
+          work_activity: data.work_activity,
+          equipment_involved: data.equipment_involved,
+          missing_control: data.missing_control,
+        };
+        document.getElementById("jsonOut").textContent = JSON.stringify(compact, null, 2);
+      } finally {
+        btn.textContent = "Analyze Incident";
+        btn.disabled = false;
+      }
+    }
+
+    document.getElementById("analyzeBtn").addEventListener("click", analyzeCurrent);
+    document.getElementById("narrativeInput").addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") analyzeCurrent();
+    });
+
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      document.getElementById("narrativeInput").value = "";
+      document.getElementById("outCause").textContent = "—";
+      document.getElementById("outActivity").textContent = "—";
+      document.getElementById("outEquip").textContent = "—";
+      document.getElementById("outControl").textContent = "—";
+      document.getElementById("advisoryBox").style.display = "none";
+      document.getElementById("probSection").style.display = "none";
+      document.getElementById("evidenceBox").textContent = "Run an analysis to highlight matched text spans.";
+      document.getElementById("jsonOut").textContent = "{}";
+      state.lastJson = null;
+    });
+
+    document.getElementById("copyJsonBtn").addEventListener("click", async () => {
+      const txt = document.getElementById("jsonOut").textContent;
+      try {
+        await navigator.clipboard.writeText(txt);
+        const btn = document.getElementById("copyJsonBtn");
+        btn.textContent = "Copied!";
+        setTimeout(() => (btn.textContent = "Copy JSON"), 1200);
+      } catch (_) {}
+    });
+
+    async function loadOverview() {
+      const res = await fetch("/api/overview");
+      const data = await res.json();
+      document.getElementById("modelModeText").textContent =
+        data.training_rows > 0
+          ? `mode: ${data.model_mode} (${data.training_rows} train rows)`
+          : `mode: ${data.model_mode}`;
+
+      const chips = document.getElementById("sampleChips");
+      if (!chips.children.length && data.samples) {
+        data.samples.forEach((s, idx) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "chip";
+          b.textContent = s.title;
+          b.addEventListener("click", () => {
+            document.getElementById("narrativeInput").value = s.narrative;
+            analyzeCurrent();
+          });
+          chips.appendChild(b);
+          if (idx === 0 && !document.getElementById("narrativeInput").value) {
+            document.getElementById("narrativeInput").value = s.narrative;
+            analyzeCurrent();
+          }
+        });
+      }
+
+      document.getElementById("kpiTest").textContent = data.counts.test_records;
+      document.getElementById("kpiGold").textContent = data.counts.annotated_records;
+      document.getElementById("kpiBase").textContent = data.counts.baseline_predictions;
+      document.getElementById("kpiLlm").textContent = data.counts.llm_predictions;
+
+      const evalEl = document.getElementById("evalContainer");
+      if (data.evaluation_report && data.evaluation_report.length) {
+        evalEl.innerHTML = `<table>
+          <thead><tr><th>Model</th><th>Field</th><th>N</th><th>Exact %</th><th>F1</th></tr></thead>
+          <tbody>
+            ${data.evaluation_report
+              .map(
+                (r) => `<tr>
+                  <td><span class="badge ${r.model === "llm" ? "badge-accent" : "badge-blue"}">${escapeHtml(r.model)}</span></td>
+                  <td><code>${escapeHtml(r.field)}</code></td>
+                  <td>${escapeHtml(r.n)}</td>
+                  <td>${escapeHtml(r.exact_match_pct)}%</td>
+                  <td>${escapeHtml(r.macro_f1_or_token_f1)}</td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>`;
+      } else {
+        evalEl.innerHTML = `<div class="empty-state">No evaluation report found yet. Run <code>python src/evaluate.py</code> after annotating to populate comparison metrics.</div>`;
+      }
+
+      const agrEl = document.getElementById("agreementContainer");
+      if (data.agreement_report && data.agreement_report.length) {
+        agrEl.innerHTML = `<table>
+          <thead><tr><th>Field</th><th>N</th><th>Agreement %</th><th>Cohen's &kappa;</th></tr></thead>
+          <tbody>
+            ${data.agreement_report
+              .map(
+                (r) => `<tr>
+                  <td><code>${escapeHtml(r.field)}</code></td>
+                  <td>${escapeHtml(r.n)}</td>
+                  <td>${escapeHtml(r.percent_agreement)}%</td>
+                  <td><strong>${escapeHtml(r.cohen_kappa)}</strong></td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>`;
+      } else {
+        agrEl.innerHTML = `<div class="empty-state">No agreement report found yet. Run <code>python src/annotator_agreement.py</code> on your 50-record overlap.</div>`;
+      }
+    }
+
+    async function loadRecords() {
+      const q = document.getElementById("searchInput").value;
+      const cause = document.getElementById("causeFilter").value;
+      const params = new URLSearchParams({
+        q,
+        cause,
+        offset: String(state.offset),
+        limit: String(state.limit),
+      });
+      const res = await fetch(`/api/records?${params.toString()}`);
+      const data = await res.json();
+      state.total = data.total;
+      document.getElementById("recordCountLabel").textContent = `${data.total} matching record(s)`;
+      const page = Math.floor(state.offset / state.limit) + 1;
+      const totalPages = Math.max(1, Math.ceil(data.total / state.limit));
+      document.getElementById("pageInfo").textContent = `Page ${page} of ${totalPages}`;
+      document.getElementById("prevPageBtn").disabled = state.offset === 0;
+      document.getElementById("nextPageBtn").disabled = state.offset + state.limit >= data.total;
+
+      const container = document.getElementById("recordsContainer");
+      if (!data.records.length) {
+        container.innerHTML = `<div class="empty-state">No records available. Generate <code>data/processed/test_150.csv</code> via <code>python src/prepare_dataset.py data/raw/osha.csv</code> to browse records here.</div>`;
+        return;
+      }
+
+      container.innerHTML = `<table>
+        <thead>
+          <tr>
+            <th style="width:90px;">Record_ID</th>
+            <th>Narrative</th>
+            <th style="width:230px;">Baseline</th>
+            <th style="width:230px;">Colab LLM / Gold</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${data.records
+            .map((rec) => {
+              const llmHtml = rec.llm
+                ? `<div><span class="badge badge-accent">LLM</span> ${escapeHtml(rec.llm.primary_cause)}</div>
+                   <div class="hint">${escapeHtml(rec.llm.work_activity)} · ${escapeHtml(rec.llm.equipment_involved)} · ${escapeHtml(rec.llm.missing_control)}</div>`
+                : `<div class="hint">LLM: not loaded</div>`;
+              const goldHtml = rec.gold
+                ? `<div style="margin-top:6px;"><span class="badge">Gold</span> ${escapeHtml(rec.gold.primary_cause)}</div>`
+                : "";
+              return `<tr>
+                <td><code>${escapeHtml(rec.Record_ID)}</code></td>
+                <td>${escapeHtml(rec.narrative)}</td>
+                <td>
+                  <div><span class="badge badge-blue">Baseline</span> ${escapeHtml(rec.baseline.primary_cause)}</div>
+                  <div class="hint">${escapeHtml(rec.baseline.work_activity)} · ${escapeHtml(rec.baseline.equipment_involved)} · ${escapeHtml(rec.baseline.missing_control)}</div>
+                </td>
+                <td>${llmHtml}${goldHtml}</td>
+              </tr>`;
+            })
+            .join("")}
+        </tbody>
+      </table>`;
+    }
+
+    document.getElementById("searchInput").addEventListener("input", () => {
+      state.offset = 0;
+      loadRecords();
+    });
+    document.getElementById("causeFilter").addEventListener("change", () => {
+      state.offset = 0;
+      loadRecords();
+    });
+    document.getElementById("prevPageBtn").addEventListener("click", () => {
+      state.offset = Math.max(0, state.offset - state.limit);
+      loadRecords();
+    });
+    document.getElementById("nextPageBtn").addEventListener("click", () => {
+      if (state.offset + state.limit < state.total) {
+        state.offset += state.limit;
+        loadRecords();
+      }
+    });
+
+    loadOverview();
+  </script>
+</body>
+</html>

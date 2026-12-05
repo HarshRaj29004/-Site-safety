@@ -67,13 +67,28 @@ python src/evaluate.py data/annotations/annotator_1_150.csv --baseline data/proc
 
 | Path | Purpose |
 |---|---|
+| [`app/server.py`](app/server.py) | Local web studio (`http://127.0.0.1:8000`) for live incident extraction, evidence highlighting, and evaluation browsing |
 | [`src/prepare_dataset.py`](src/prepare_dataset.py) | Memory-safe `pandas` reader (`usecols`, string dtypes, chunked extraction), NAICS `23*` / SIC `15–17` filtering, deterministic `test_150.csv` sampling, and coded-column stripping |
 | [`src/annotator_agreement.py`](src/annotator_agreement.py) | Text normalization, canonical label mapping, Percent Agreement, and Cohen's Kappa ($\kappa$) over the 50-record overlap |
 | [`src/baseline_model.py`](src/baseline_model.py) | CPU `TfidfVectorizer` + `LogisticRegression` classifier (trained strictly on non-test rows) with rule-based extractors for all 4 fields |
 | [`src/evaluate.py`](src/evaluate.py) | Exact Match (%), Macro/Weighted F1, per-class metrics, bag-of-tokens F1, paired McNemar $\chi^2$, and post-hoc OSHA event alignment |
 | [`notebooks/01_colab_llm_extraction.ipynb`](notebooks/01_colab_llm_extraction.ipynb) | Google Colab notebook (`Qwen/Qwen2.5-3B-Instruct` 4-bit or OpenAI-compatible API) with Pydantic schema validation and checkpointing |
 | [`data/annotations/labelling_guide.md`](data/annotations/labelling_guide.md) | Annotation guidelines and canonical class definitions |
-| [`tests/`](tests/) | Offline unit test suite ([`test_dataset_and_agreement.py`](tests/test_dataset_and_agreement.py), [`test_baseline_and_evaluation.py`](tests/test_baseline_and_evaluation.py)) |
+| [`tests/`](tests/) | Offline unit test suite ([`test_dataset_and_agreement.py`](tests/test_dataset_and_agreement.py), [`test_baseline_and_evaluation.py`](tests/test_baseline_and_evaluation.py), [`test_web_app.py`](tests/test_web_app.py)) |
+
+---
+
+## Web Interface (Site Safety Studio)
+
+Launch the interactive browser UI locally (lightweight CPU, zero extra dependencies):
+
+```bash
+python app/server.py
+# Or enable TF-IDF + LogisticRegression probabilities using non-test OSHA rows:
+python app/server.py --raw-csv data/raw/osha.csv
+```
+
+Then open **`http://127.0.0.1:8000`** to analyze incident narratives with highlighted evidence spans, inspect evaluation & agreement tables, and browse `test_150.csv` predictions side by side.
 
 ---
 

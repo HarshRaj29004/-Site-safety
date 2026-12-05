@@ -3,11 +3,16 @@
 
 import argparse
 import re
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 from sklearn.metrics import accuracy_score, classification_report, f1_score
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 from src.annotator_agreement import (
     ANNOTATION_FIELDS,
